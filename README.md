@@ -28,6 +28,9 @@ This repository contains daily tasks, source code, and documentation for hands-o
 ├── day6/
 │   ├── task6.py       # Multi-Agent Router Workflow with LangGraph, Specialist Agents & Streaming
 │   └── readme.md      # Day 6 documentation on workflows, planning, state, and conditional edges
+├── day7/
+│   ├── task7.py       # VS Code Setup, State Hand-off & Owner Approval Graph (interrupt/resume)
+│   └── readme.md      # Day 7 documentation on VS Code projects, hand-offs, checkpoints & HIL
 ├── .env.example       # Template for environment configuration
 ├── .gitignore         # Standard Python gitignore
 └── README.md          # Repository overview
@@ -74,6 +77,12 @@ This repository contains daily tasks, source code, and documentation for hands-o
 - Centralized `BakeryState` schema (`TypedDict`) traveling across nodes.
 - Separation of concerns: dedicated `faq_agent` and `order_agent` with scoped tools.
 - Observability with step-by-step update streaming (`graph.stream`) and Mermaid visual diagrams.
+
+### [Day 7 - Task 7: VS Code, Hand-offs & Owner Approval](./day7)
+- Transitions from Colab to a local VS Code architecture using `.env` (`load_dotenv()`) and `.venv` (with Colab fallback).
+- Splits agent responsibilities into **Sales & Support** and **Operations**, passing a Pydantic-validated `Order` baton through shared state.
+- Implements **Human-in-the-Loop** owner approval using LangGraph checkpoints (`InMemorySaver`), `interrupt()`, and `Command(resume=...)`.
+- Supports Day 5 FAQ search and Day 6 routing while ensuring only owner-approved orders are persisted to `data/orders.csv`.
 
 ---
 
@@ -125,4 +134,8 @@ export agent1="your_groq_api_key_here"
 - **Day 6**:
   ```bash
   cd day6 && python task6.py
+  ```
+- **Day 7**:
+  ```bash
+  cd day7 && python task7.py
   ```
