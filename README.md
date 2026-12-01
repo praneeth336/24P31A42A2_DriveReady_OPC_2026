@@ -31,6 +31,9 @@ This repository contains daily tasks, source code, and documentation for hands-o
 ├── day7/
 │   ├── task7.py       # VS Code Setup, State Hand-off & Owner Approval Graph (interrupt/resume)
 │   └── readme.md      # Day 7 documentation on VS Code projects, hand-offs, checkpoints & HIL
+├── day8/
+│   ├── task8.py       # Supervised AI Workforce (Marketing, Sales, Operations, Invoice & team.log)
+│   └── readme.md      # Day 8 documentation on role cards, state contracts, supervisor & recursion limit
 ├── .env.example       # Template for environment configuration
 ├── .gitignore         # Standard Python gitignore
 └── README.md          # Repository overview
@@ -83,6 +86,11 @@ This repository contains daily tasks, source code, and documentation for hands-o
 - Splits agent responsibilities into **Sales & Support** and **Operations**, passing a Pydantic-validated `Order` baton through shared state.
 - Implements **Human-in-the-Loop** owner approval using LangGraph checkpoints (`InMemorySaver`), `interrupt()`, and `Command(resume=...)`.
 - Supports Day 5 FAQ search and Day 6 routing while ensuring only owner-approved orders are persisted to `data/orders.csv`.
+
+### [Day 8 - Task 8: An AI Workforce with a Supervisor](./day8)
+- Designs a full 3-role team (**Marketing**, **Sales & Support**, **Operations**) from owner pain points using Role Cards and a strict Shared-State Contract (`TeamState`).
+- Implements a hub-and-spoke **Supervisor** using deterministic code rules first and structured LLM judgement second (`Decision(next, reason)`).
+- Protects against runaway loops using top-level `recursion_limit: 15` (`GraphRecursionError`), enforces owner approval before invoicing, and logs all decisions to `team.log`.
 
 ---
 
@@ -138,4 +146,8 @@ export agent1="your_groq_api_key_here"
 - **Day 7**:
   ```bash
   cd day7 && python task7.py
+  ```
+- **Day 8**:
+  ```bash
+  cd day8 && python task8.py
   ```

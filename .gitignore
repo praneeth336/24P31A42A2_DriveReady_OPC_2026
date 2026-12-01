@@ -30,6 +30,8 @@ env/
 # Environment Variables & Secrets
 .env
 .env.local
+team.log
+data/
 
 # IDE & Editor Settings
 .vscode/
