@@ -34,6 +34,9 @@ This repository contains daily tasks, source code, and documentation for hands-o
 ├── day8/
 │   ├── task8.py       # Supervised Car Showroom Workforce (Marketing, Sales, Operations, Slip & team.log)
 │   └── readme.md      # Day 8 documentation on role cards, state contracts, supervisor & recursion limit
+├── day9/
+│   ├── task9.py       # Capstone Real-World Adapters (Telegram Bot, Inline Approval, Sheets & Gmail)
+│   └── readme.md      # Day 9 documentation on Telegram, async to_thread, Service Accounts & Gmail SMTP
 ├── .env.example       # Template for environment configuration
 ├── .gitignore         # Standard Python gitignore
 └── README.md          # Repository overview
@@ -90,6 +93,12 @@ This repository contains daily tasks, source code, and documentation for hands-o
 - Designs a full 3-role showroom team (**Marketing**, **Sales & Support**, **Operations**) using Role Cards and a single-writer `ShowroomTeamState` contract.
 - Implements a hub-and-spoke **Supervisor** using deterministic code rules first and structured LLM judgement second (`Decision(next, reason)`).
 - Protects against runaway loops with `recursion_limit: 15` (`GraphRecursionError`), enforces manager approval before issuing a Showroom Enquiry Slip, and logs all decisions to `team.log`.
+
+### [Day 9 - Task 9: Capstone — Car Showroom Workforce Meets the Real World](./day9)
+- Connects the Day 8 Car Showroom Supervisor Team to real-world adapters without changing supervisor or graph wiring.
+- Adds a **Telegram Bot** front door (`/start`, `/myid`, `/menu`, `asyncio.to_thread`, anti-spoofing, and inline **Approve / Decline** buttons).
+- Adds **Google Sheets Service Account** persistence (`credentials.json` + `SHEET_ID`) with automatic CSV fallback (`data/enquiries.csv`).
+- Sends enquiry slip copies to the manager via **Gmail SMTP_SSL** using an App Password.
 
 ---
 
@@ -149,4 +158,8 @@ export agent1="your_groq_api_key_here"
 - **Day 8**:
   ```bash
   cd day8 && python task8.py
+  ```
+- **Day 9**:
+  ```bash
+  cd day9 && python task9.py --test   # or python task9.py with TELEGRAM_BOT_TOKEN in .env
   ```
