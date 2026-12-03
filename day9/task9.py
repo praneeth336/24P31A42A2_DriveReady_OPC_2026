@@ -815,6 +815,57 @@ async def run_capstone_verification() -> None:
         print("  Reply:", res.get("reply"))
 
 
+def run_interactive_cli() -> None:
+    """Interactive terminal input console with multi-turn session memory & manager approval."""
+    print("\n" + "=" * 68)
+    print("INTERACTIVE INPUT CONSOLE (Remembers previous chat! Type 'quit' to stop, 'reset' for new chat)")
+    print("Prefix with 'Manager:' only for manager marketing requests (if using manager mode).")
+    print("=" * 68)
+
+    session_id = "cli-customer"
+    while True:
+        try:
+            raw = input("\nYou: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nExiting console.")
+            break
+
+        if not raw:
+            continue
+        if raw.lower() in ("quit", "exit", "bye"):
+            print("Bot: Thank you for visiting our AI Car Showroom!")
+            break
+        if raw.lower() == "reset":
+            SESSION_HISTORIES.pop(session_id, None)
+            print("Bot: Started a new conversation.")
+            continue
+
+        is_mgr = raw.lower().startswith("manager:")
+        text = sanitize_incoming_message(raw, is_manager=is_mgr)
+        tid = str(uuid.uuid4())
+        history = get_session_history(session_id)
+
+        try:
+            res = run_team(
+                {"message": text, "history": history, "is_manager": is_mgr, "done": []},
+                tid
+            )
+            if "__interrupt__" in res:
+                e = res["__interrupt__"][0].value["enquiry"]
+                print(
+                    f"MANAGER, approve? {e['name']} · {e['car'].title()} ({e['fuel_preference']}) · "
+                    f"Budget: {e['budget']} · Timeline: {e['purchase_timeline']} · {e['price_range']}"
+                )
+                ans = input("yes / no: ")
+                res = run_team(Command(resume=ans), tid)
+
+            reply = res.get("reply", "Thanks!")
+            append_session_history(session_id, text, reply)
+            print("Bot:", reply)
+        except Exception as err:
+            print("Bot: Error processing message:", err)
+
+
 def main() -> None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     run_tests_only = "--test" in sys.argv or not token or not HAS_TELEGRAM
@@ -823,6 +874,8 @@ def main() -> None:
         if not token:
             print("Note: TELEGRAM_BOT_TOKEN not set in .env — running automated Day 9 capstone verification suite.\n")
         asyncio.run(run_capstone_verification())
+        if "--no-cli" not in sys.argv:
+            run_interactive_cli()
         return
 
     print("Starting Car Showroom Telegram Bot (polling)...")
