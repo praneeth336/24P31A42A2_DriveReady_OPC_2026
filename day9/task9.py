@@ -124,22 +124,111 @@ CARS = {
     "tata nexon": {
         "price": "₹8–15 lakh",
         "fuel": ["Petrol", "Diesel", "Electric"],
-        "type": "SUV"
+        "type": "Compact SUV",
+        "engine": "1.2L Turbo Petrol (120 PS) / 1.5L Diesel (115 PS) / 30–45 kWh EV (143 PS)",
+        "transmission": "5-Speed / 6-Speed Manual, 6-Speed AMT, 7-Speed DCA, Single-Speed (EV)",
+        "mileage": "17.0–24.1 km/l (ICE) | 325–489 km range (EV)",
+        "seating": "5-seater",
+        "safety": "5-Star Global NCAP / Bharat NCAP, 6 Airbags, ESP, ABS with EBD, Hill Hold",
+        "ground_clearance": "208 mm (190 mm EV)",
+        "boot_space": "382 litres (350 litres EV)",
+        "key_features": [
+            "10.25-inch Touchscreen Infotainment",
+            "Electric Sunroof",
+            "360-Degree Camera",
+            "Ventilated Front Seats",
+            "Wireless Charger",
+            "LED DRLs & Connected Tail-lamps"
+        ]
     },
     "hyundai creta": {
         "price": "₹11–20 lakh",
         "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+        "type": "Mid-Size SUV",
+        "engine": "1.5L MPi Petrol (115 PS) / 1.5L Turbo GDi Petrol (160 PS) / 1.5L CRDi Diesel (116 PS)",
+        "transmission": "6-Speed Manual, IVT Automatic, 7-Speed DCT, 6-Speed Torque Converter AT",
+        "mileage": "17.4–21.8 km/l",
+        "seating": "5-seater",
+        "safety": "6 Airbags Standard, Level-2 ADAS (19 features), ESC, All-Wheel Disc Brakes, TPMS",
+        "ground_clearance": "190 mm",
+        "boot_space": "433 litres",
+        "key_features": [
+            "Dual 10.25-inch Integrated Displays",
+            "Panoramic Sunroof",
+            "Bose 8-Speaker Audio",
+            "Dual-Zone Climate Control",
+            "360-Degree Camera",
+            "Ventilated Front Seats"
+        ]
     },
     "maruti suzuki swift": {
         "price": "₹6–9 lakh",
         "fuel": ["Petrol"],
-        "type": "Hatchback"
+        "type": "Hatchback",
+        "engine": "1.2L Z-Series 3-Cylinder Petrol (82 PS, 112 Nm)",
+        "transmission": "5-Speed Manual, 5-Speed AMT",
+        "mileage": "24.8–25.75 km/l",
+        "seating": "5-seater",
+        "safety": "6 Airbags Standard, ESP, ABS with EBD, Hill Hold Assist, ISOFIX Anchorages",
+        "ground_clearance": "163 mm",
+        "boot_space": "265 litres",
+        "key_features": [
+            "9-inch SmartPlay Pro+ Touchscreen",
+            "Wireless Android Auto & Apple CarPlay",
+            "Wireless Phone Charger",
+            "Cruise Control",
+            "Auto LED Projector Headlamps",
+            "Rear AC Vents"
+        ]
     },
     "mahindra thar": {
         "price": "₹11–18 lakh",
         "fuel": ["Petrol", "Diesel"],
-        "type": "SUV"
+        "type": "4x4 Off-Road SUV",
+        "engine": "2.0L mStallion Turbo Petrol (152 PS) / 2.2L mHawk Diesel (132 PS) / 1.5L Diesel RWD (118 PS)",
+        "transmission": "6-Speed Manual, 6-Speed Torque Converter Automatic",
+        "mileage": "15.2 km/l (approx.)",
+        "seating": "4-seater",
+        "safety": "4-Star Global NCAP, Dual Airbags, ESP with Roll-Over Mitigation, Hill Hold & Descent Control, Roll Cage",
+        "ground_clearance": "226 mm",
+        "boot_space": "4-seat utility layout (expandable rear space)",
+        "key_features": [
+            "4x4 Shift-on-Fly Transfer Case (4x4 variants)",
+            "Removable Hard-Top / Convertible Top",
+            "7-inch Touchscreen with Adventure Stats",
+            "Washable Interior Floor",
+            "650 mm Water Wading Depth"
+        ]
+    }
+}
+
+INSURANCE_PLANS = {
+    "third_party": {
+        "name": "Third-Party Liability Plan (Mandatory)",
+        "tenure": "3 years mandatory for new private cars",
+        "coverage": "Covers legal liability for injury, death, or third-party property damage. Does NOT cover damage to your own vehicle.",
+        "best_for": "Minimum legal road compliance."
+    },
+    "comprehensive": {
+        "name": "Standard Comprehensive Package (1Y Own Damage + 3Y Third-Party)",
+        "estimated_cost": "Approx. 2.5%–3.5% of vehicle IDV (exact quote depends on variant & city RTO)",
+        "coverage": "Covers third-party liability PLUS own-vehicle damage from accidents, fire, theft, floods, and natural calamities.",
+        "best_for": "Complete everyday protection."
+    },
+    "zero_depreciation": {
+        "name": "Zero-Depreciation (Bumper-to-Bumper) Plan",
+        "estimated_cost": "Comprehensive premium + ~15%–20% add-on",
+        "coverage": "100% claim payout on plastic, rubber, glass, and fiber parts without depreciation deduction.",
+        "best_for": "New showroom cars (first 3–5 years) to avoid out-of-pocket repair deductions."
+    },
+    "add_ons": {
+        "name": "Available Showroom Add-On Covers",
+        "options": [
+            "Engine & Gearbox Protection (covers monsoon water-ingression / hydrostatic lock)",
+            "Return to Invoice / RTI (pays full on-road invoice value on theft or total loss)",
+            "24x7 Roadside Assistance / RSA (towing, battery jumpstart, flat tyre, emergency fuel)",
+            "Consumables Cover (engine oil, coolant, nuts/bolts, AC gas during repairs)"
+        ]
     }
 }
 
@@ -155,7 +244,12 @@ SHOWROOM_FAQS = {
     "finance": "Vehicle finance options are available subject to lender approval and customer eligibility.",
     "emi": "EMI depends on the vehicle price, down payment, interest rate and loan tenure.",
     "exchange": "Customers can enquire about exchanging their existing vehicle. The exchange value depends on vehicle inspection.",
-    "insurance": "Vehicle insurance options can be discussed with the showroom sales team.",
+    "insurance": (
+        "Showroom insurance plans include: (1) Third-Party Liability (3Y mandatory by law), "
+        "(2) Standard Comprehensive (1Y Own Damage + 3Y Third-Party, ~2.5-3.5% of IDV), "
+        "(3) Zero-Depreciation Bumper-to-Bumper (100% parts payout without depreciation), "
+        "plus Add-ons like Engine Protection, Return to Invoice (RTI), 24x7 Roadside Assistance (RSA), and Consumables Cover."
+    ),
     "registration": "Vehicle registration charges depend on the applicable location and vehicle category.",
     "warranty": "Warranty coverage depends on the vehicle manufacturer and model. Refer to the official warranty terms.",
     "service": "Vehicle servicing should follow the manufacturer's recommended service schedule.",
@@ -256,11 +350,25 @@ def send_email(to: str, subject: str, body: str) -> None:
 
 @tool
 def get_car_details(car_name: str) -> str:
-    """Get specifications, price range, fuel types, and body type of a showroom car."""
+    """Get ALL full specifications of a showroom car: price, fuel, type, engine,
+    transmission, mileage/range, seating, safety rating & airbags, ground clearance,
+    boot space, and key features.
+    """
     car = CARS.get(car_name.lower().strip())
     if car is None:
         return f"{car_name} is not in our catalogue. Available cars: {', '.join(CARS.keys())}"
     return json.dumps(car, ensure_ascii=False)
+
+
+@tool
+def get_insurance_plans(plan_type: str = "all") -> str:
+    """Get details of showroom vehicle insurance plans (Third-Party, Comprehensive,
+    Zero-Depreciation Bumper-to-Bumper, and Add-ons like Engine Protect, RTI, RSA, Consumables).
+    """
+    key = plan_type.lower().strip()
+    if key in INSURANCE_PLANS:
+        return json.dumps(INSURANCE_PLANS[key], ensure_ascii=False)
+    return json.dumps(INSURANCE_PLANS, ensure_ascii=False)
 
 
 @tool
@@ -327,41 +435,59 @@ SALES_PROMPT = """
 You are Sales & Support for our AI Car Showroom.
 Available cars: Tata Nexon, Hyundai Creta, Maruti Suzuki Swift, Mahindra Thar.
 MANDATORY TOOL USE:
-- Always call get_car_price or get_car_details before stating ANY car price or specification.
-- Always call search_showroom_faq before answering ANY showroom policy question (exchange, finance, test drive, warranty, etc.).
+- Always call get_car_details when asked for specifications, features, mileage, safety, engine, or full car details, and include ALL returned specifications clearly.
+- Always call get_car_price when asked only about car price.
+- Always call get_insurance_plans when asked about vehicle insurance plans, zero-depreciation, comprehensive, third-party, or add-on covers.
+- Always call search_showroom_faq before answering ANY other policy question (exchange, finance, test drive, warranty, etc.).
 - Always call is_showroom_open for timings.
-NEVER invent or recall prices or policies from memory.
-If a customer wants to submit an enquiry, check that they provide:
+NEVER invent or recall prices, specs, or policies from memory.
+Always remember details from the customer's earlier messages in the conversation (such as their name, chosen car, budget, fuel preference, or prior questions).
+If a customer wants to submit an enquiry, check across the full conversation that they provided:
 name, car model, budget, fuel preference, and purchase timeline; ask politely for anything missing or unsupported.
 When complete and valid, quote the tool's listed price range and mention the showroom manager will review it.
-Keep replies under 60 words, in English or Telugu matching the customer.
+Respond in English or Telugu matching the customer. Keep answers well-structured and clear (use bullet points when listing full vehicle specs or insurance plans).
 """
 
 sales_agent = create_agent(
     model=llm,
-    tools=[get_car_details, get_car_price, is_showroom_open, search_showroom_faq],
+    tools=[get_car_details, get_car_price, get_insurance_plans, is_showroom_open, search_showroom_faq],
     system_prompt=SALES_PROMPT
 )
 checker = llm.with_structured_output(EnquiryCheck)
 
 
+def format_history_for_checker(history: list[dict], current_message: str) -> str:
+    """Combine prior conversation turns with the latest message so multi-turn enquiries work."""
+    lines = []
+    for msg in history[-10:]:
+        role = "Customer" if msg.get("role") == "user" else "Assistant"
+        lines.append(f"{role}: {msg.get('content', '')}")
+    lines.append(f"Customer: {current_message}")
+    return "\n".join(lines)
+
+
 def sales(state: dict) -> dict:
-    """Sales & Support node."""
-    result = sales_agent.invoke({"messages": [{"role": "user", "content": state["message"]}]})
+    """Sales & Support node with multi-turn session history support."""
+    history = state.get("history", [])
+    messages = history + [{"role": "user", "content": state["message"]}]
+    result = sales_agent.invoke({"messages": messages})
     update = {
         "reply": result["messages"][-1].content,
         "done": state.get("done", []) + ["sales"]
     }
 
     try:
+        transcript = format_history_for_checker(history, state["message"])
         check = checker.invoke([
             (
                 "system",
-                "Check if the message gives a complete valid showroom enquiry (name, valid car "
-                "from tata nexon/hyundai creta/maruti suzuki swift/mahindra thar, budget, fuel_preference, "
-                "and purchase_timeline). If not complete or car is unsupported, set complete=False and enquiry=None."
+                "Check if the customer's conversation provides a complete valid showroom enquiry "
+                "(name, valid car from tata nexon/hyundai creta/maruti suzuki swift/mahindra thar, "
+                "budget, fuel_preference, and purchase_timeline). Only set complete=True if the customer "
+                "explicitly expressed intent to submit/book an enquiry or provided all 5 enquiry fields. "
+                "If not complete or car is unsupported, set complete=False and enquiry=None."
             ),
-            ("human", state["message"])
+            ("human", transcript)
         ])
         if check.complete and check.enquiry:
             e = check.enquiry.model_dump()
@@ -442,6 +568,7 @@ def decline(state: dict) -> dict:
 
 class ShowroomTeamState(TypedDict, total=False):
     message: str
+    history: list[dict]
     is_manager: bool
     reply: str
     enquiry: dict
@@ -480,8 +607,13 @@ def supervisor(state: ShowroomTeamState) -> dict:
     elif state.get("enquiry") and "operations" not in done and "decline" not in done:
         nxt, why = "operations", "complete enquiry ready for manager approval and operations"
     else:
+        recent_context = [
+            f"{m.get('role', 'user')}: {m.get('content', '')}"
+            for m in state.get("history", [])[-4:]
+        ]
         summary = {
             "message": state["message"],
+            "recent_history": recent_context,
             "is_manager": bool(state.get("is_manager")),
             "done": done,
             "has_enquiry": "enquiry" in state
@@ -532,6 +664,22 @@ graph = builder.compile(checkpointer=InMemorySaver())
 
 MANAGER_CHAT_ID = int(os.environ.get("MANAGER_CHAT_ID") or os.environ.get("OWNER_CHAT_ID") or "0")
 pending: dict[str, int] = {}
+SESSION_HISTORIES: dict[str, list[dict]] = {}
+MAX_HISTORY_MESSAGES = 12
+
+
+def get_session_history(session_id: str) -> list[dict]:
+    """Return sliding-window conversation history for a customer session."""
+    return SESSION_HISTORIES.get(session_id, [])[-MAX_HISTORY_MESSAGES:]
+
+
+def append_session_history(session_id: str, user_text: str, bot_reply: str) -> None:
+    """Append the latest user and assistant turn to session memory."""
+    hist = SESSION_HISTORIES.setdefault(session_id, [])
+    hist.append({"role": "user", "content": user_text})
+    hist.append({"role": "assistant", "content": bot_reply})
+    if len(hist) > MAX_HISTORY_MESSAGES:
+        SESSION_HISTORIES[session_id] = hist[-MAX_HISTORY_MESSAGES:]
 
 
 def sanitize_incoming_message(text: str, is_manager: bool) -> str:
@@ -569,15 +717,17 @@ if HAS_TELEGRAM:
 
     async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         chat_id = update.effective_chat.id
+        session_id = str(chat_id)
         is_manager = (MANAGER_CHAT_ID != 0 and chat_id == MANAGER_CHAT_ID)
         text = sanitize_incoming_message(update.message.text, is_manager=is_manager)
         tid = str(uuid.uuid4())
+        history = get_session_history(session_id)
         log.info("telegram: new request from %s", "manager" if is_manager else "customer")
 
         try:
             result = await asyncio.to_thread(
                 run_team,
-                {"message": text, "is_manager": is_manager, "done": []},
+                {"message": text, "history": history, "is_manager": is_manager, "done": []},
                 tid
             )
         except GraphRecursionError:
@@ -587,6 +737,9 @@ if HAS_TELEGRAM:
             log.exception("team error")
             await update.message.reply_text("Sorry, something went wrong. Please try again in a minute.")
             return
+
+        reply_text = result.get("reply", "Thanks! Our showroom team will review shortly.")
+        append_session_history(session_id, text, reply_text)
 
         if "__interrupt__" in result:
             e = result["__interrupt__"][0].value["enquiry"]
@@ -605,7 +758,7 @@ if HAS_TELEGRAM:
                 reply_markup=buttons
             )
 
-        await update.message.reply_text(result.get("reply", "Thanks! Our showroom team will review shortly."))
+        await update.message.reply_text(reply_text)
 
     async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
