@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import smtplib
+import sqlite3
 import sys
 import uuid
 from email.message import EmailMessage
@@ -445,7 +446,7 @@ Always remember details from the customer's earlier messages in the conversation
 If a customer wants to submit an enquiry, check across the full conversation that they provided:
 name, car model, budget, fuel preference, and purchase timeline; ask politely for anything missing or unsupported.
 When complete and valid, quote the tool's listed price range and mention the showroom manager will review it.
-Respond in English or Telugu matching the customer. Keep answers well-structured and clear (use bullet points when listing full vehicle specs or insurance plans).
+Respond in English or Telugu matching the customer. Keep answers well-structured and clear using Markdown headings, bullet points, or simple tables (do NOT emit raw HTML tags like <br>).
 """
 
 sales_agent = create_agent(
@@ -456,12 +457,58 @@ sales_agent = create_agent(
 checker = llm.with_structured_output(EnquiryCheck)
 
 
-def format_history_for_checker(history: list[dict], current_message: str) -> str:
-    """Combine prior conversation turns with the latest message so multi-turn enquiries work."""
-    lines = []
+def _compact_history_for_llm(history: list[dict], max_assistant_chars: int = 450) -> list[dict]:
+    """Keep all customer turns verbatim and trim long prior assistant tables to save tokens."""
+    compacted = []
     for msg in history[-10:]:
+        role = msg.get("role", "user")
+        content = msg.get("content", "")
+        if role != "user" and len(content) > max_assistant_chars:
+            content = content[:max_assistant_chars].rstrip() + "..."
+        compacted.append({"role": role, "content": content})
+    return compacted
+
+
+_ENQUIRY_HINTS = (
+    "book", "enquir", "inquir", "buy", "purchas", "budget", "lakh",
+    "month", "week", "tomorrow", "today", "next ", "want ", "interested in",
+    "january", "february", "march", "april", "may", "june", "july",
+    "august", "september", "october", "november", "december",
+)
+
+
+def _should_check_enquiry(unresolved_transcript: str, current_message: str) -> bool:
+    """Only invoke structured EnquiryCheck when the active conversation signals booking/enquiry intent."""
+    msg_lower = current_message.lower()
+    if any(k in msg_lower for k in ("book", "enquir", "inquir", "budget", "lakh", "buy", "purchas")):
+        return True
+    # Also check recent unresolved context if user is replying to a missing-field follow-up
+    return any(k in unresolved_transcript.lower() for k in _ENQUIRY_HINTS) and not any(
+        faq in msg_lower for faq in ("warranty", "insurance", "spec", "hours", "timing", "open")
+    )
+
+
+def format_history_for_checker(history: list[dict], current_message: str) -> str:
+    """Combine unresolved conversation turns with the latest message so already-handled enquiries do not re-trigger."""
+    unresolved = []
+    for msg in history[-10:]:
+        content = msg.get("content", "")
+        if (
+            content.startswith("[Manager Decision:")
+            or "SHOWROOM ENQUIRY SLIP" in content
+            or "cannot confirm this showroom enquiry right now" in content
+        ):
+            unresolved = []
+            continue
+        unresolved.append(msg)
+
+    lines = []
+    for msg in unresolved:
         role = "Customer" if msg.get("role") == "user" else "Assistant"
-        lines.append(f"{role}: {msg.get('content', '')}")
+        content = msg.get("content", "")
+        if role == "Assistant" and len(content) > 300:
+            content = content[:300].rstrip() + "..."
+        lines.append(f"{role}: {content}")
     lines.append(f"Customer: {current_message}")
     return "\n".join(lines)
 
@@ -469,39 +516,41 @@ def format_history_for_checker(history: list[dict], current_message: str) -> str
 def sales(state: dict) -> dict:
     """Sales & Support node with multi-turn session history support."""
     history = state.get("history", [])
-    messages = history + [{"role": "user", "content": state["message"]}]
+    messages = _compact_history_for_llm(history) + [{"role": "user", "content": state["message"]}]
     result = sales_agent.invoke({"messages": messages})
     update = {
         "reply": result["messages"][-1].content,
         "done": state.get("done", []) + ["sales"]
     }
 
-    try:
-        transcript = format_history_for_checker(history, state["message"])
-        check = checker.invoke([
-            (
-                "system",
-                "Check if the customer's conversation provides a complete valid showroom enquiry "
-                "(name, valid car from tata nexon/hyundai creta/maruti suzuki swift/mahindra thar, "
-                "budget, fuel_preference, and purchase_timeline). Only set complete=True if the customer "
-                "explicitly expressed intent to submit/book an enquiry or provided all 5 enquiry fields. "
-                "If not complete or car is unsupported, set complete=False and enquiry=None."
-            ),
-            ("human", transcript)
-        ])
-        if check.complete and check.enquiry:
-            e = check.enquiry.model_dump()
-            available_fuels = CARS[e["car"]]["fuel"]
-            if e["fuel_preference"] == "Not sure" or e["fuel_preference"] in available_fuels:
-                e["price_range"] = CARS[e["car"]]["price"]
-                update["enquiry"] = e
-            else:
-                update["reply"] = (
-                    f"{e['fuel_preference']} is not listed for {e['car'].title()}. "
-                    f"Available fuel options: {', '.join(available_fuels)}."
-                )
-    except Exception:
-        pass
+    transcript = format_history_for_checker(history, state["message"])
+    if _should_check_enquiry(transcript, state["message"]):
+        try:
+            check = checker.invoke([
+                (
+                    "system",
+                    "Check if the unresolved conversation below contains an active, unsubmitted showroom enquiry "
+                    "with ALL 5 valid fields (name, valid car from tata nexon/hyundai creta/maruti suzuki swift/mahindra thar, "
+                    "budget, fuel_preference, and purchase_timeline). Set complete=True ONLY if the customer "
+                    "actively asked to submit/book/log a showroom enquiry or is completing missing booking fields. "
+                    "If the latest message is only asking about FAQs (warranty, delivery, specs, hours, insurance) without "
+                    "booking intent, or if any field is missing/unsupported, set complete=False and enquiry=None."
+                ),
+                ("human", transcript)
+            ])
+            if check.complete and check.enquiry:
+                e = check.enquiry.model_dump()
+                available_fuels = CARS[e["car"]]["fuel"]
+                if e["fuel_preference"] == "Not sure" or e["fuel_preference"] in available_fuels:
+                    e["price_range"] = CARS[e["car"]]["price"]
+                    update["enquiry"] = e
+                else:
+                    update["reply"] = (
+                        f"{e['fuel_preference']} is not listed for {e['car'].title()}. "
+                        f"Available fuel options: {', '.join(available_fuels)}."
+                    )
+        except Exception:
+            log.exception("sales: enquiry checker failed")
 
     log.info("sales: enquiry=%s", update.get("enquiry"))
     return update
@@ -606,6 +655,12 @@ def supervisor(state: ShowroomTeamState) -> dict:
         nxt, why = "FINISH", "customer answered"
     elif state.get("enquiry") and "operations" not in done and "decline" not in done:
         nxt, why = "operations", "complete enquiry ready for manager approval and operations"
+    elif not done and not state.get("is_manager"):
+        lower_msg = state["message"].lower()
+        if any(k in lower_msg for k in ("approve my", "campaign", "diwali post", "marketing", "social media post")):
+            nxt, why = "sales", "spoofing guard: only verified manager chat_id can invoke marketing"
+        else:
+            nxt, why = "sales", "customer request routed to sales & support"
     else:
         recent_context = [
             f"{m.get('role', 'user')}: {m.get('content', '')}"
@@ -666,20 +721,83 @@ MANAGER_CHAT_ID = int(os.environ.get("MANAGER_CHAT_ID") or os.environ.get("OWNER
 pending: dict[str, int] = {}
 SESSION_HISTORIES: dict[str, list[dict]] = {}
 MAX_HISTORY_MESSAGES = 12
+SESSION_DB_PATH = "data/sessions.db"
+
+
+def _init_session_db() -> sqlite3.Connection:
+    folder = os.path.dirname(SESSION_DB_PATH)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    conn = sqlite3.connect(SESSION_DB_PATH)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS session_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    return conn
 
 
 def get_session_history(session_id: str) -> list[dict]:
-    """Return sliding-window conversation history for a customer session."""
-    return SESSION_HISTORIES.get(session_id, [])[-MAX_HISTORY_MESSAGES:]
+    """Return sliding-window conversation history for a customer session (backed by SQLite)."""
+    if session_id in SESSION_HISTORIES:
+        return SESSION_HISTORIES[session_id][-MAX_HISTORY_MESSAGES:]
+    try:
+        conn = _init_session_db()
+        try:
+            rows = conn.execute(
+                "SELECT role, content FROM session_messages WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, MAX_HISTORY_MESSAGES),
+            ).fetchall()
+        finally:
+            conn.close()
+        hist = [{"role": r, "content": c} for r, c in reversed(rows)]
+        if hist:
+            SESSION_HISTORIES[session_id] = hist
+        return hist
+    except Exception:
+        log.exception("session db read failed")
+        return []
 
 
 def append_session_history(session_id: str, user_text: str, bot_reply: str) -> None:
-    """Append the latest user and assistant turn to session memory."""
-    hist = SESSION_HISTORIES.setdefault(session_id, [])
+    """Append the latest user and assistant turn to session memory and SQLite."""
+    hist = list(get_session_history(session_id))
     hist.append({"role": "user", "content": user_text})
     hist.append({"role": "assistant", "content": bot_reply})
-    if len(hist) > MAX_HISTORY_MESSAGES:
-        SESSION_HISTORIES[session_id] = hist[-MAX_HISTORY_MESSAGES:]
+    SESSION_HISTORIES[session_id] = hist[-MAX_HISTORY_MESSAGES:]
+    try:
+        conn = _init_session_db()
+        try:
+            conn.executemany(
+                "INSERT INTO session_messages (session_id, role, content) VALUES (?, ?, ?)",
+                [(session_id, "user", user_text), (session_id, "assistant", bot_reply)],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("session db write failed")
+
+
+def clear_session_history(session_id: str) -> None:
+    """Clear conversation memory for a session in RAM and SQLite."""
+    SESSION_HISTORIES.pop(session_id, None)
+    try:
+        if os.path.exists(SESSION_DB_PATH):
+            conn = _init_session_db()
+            try:
+                conn.execute("DELETE FROM session_messages WHERE session_id = ?", (session_id,))
+                conn.commit()
+            finally:
+                conn.close()
+    except Exception:
+        log.exception("session db delete failed")
 
 
 def sanitize_incoming_message(text: str, is_manager: bool) -> str:
@@ -738,7 +856,9 @@ if HAS_TELEGRAM:
             await update.message.reply_text("Sorry, something went wrong. Please try again in a minute.")
             return
 
-        reply_text = result.get("reply", "Thanks! Our showroom team will review shortly.")
+        reply_text = result.get("reply") or (
+            "Hello from our AI Car Showroom! Ask me about our cars, full specs, insurance plans, or enquiries."
+        )
         append_session_history(session_id, text, reply_text)
 
         if "__interrupt__" in result:
@@ -774,6 +894,7 @@ if HAS_TELEGRAM:
         result = await asyncio.to_thread(run_team, Command(resume=answer), tid)
         status_tag = "Approved" if answer == "yes" else "Declined"
         await query.edit_message_text(f"{query.message.text}\n\nStatus: {status_tag}")
+        append_session_history(str(customer), f"[Manager Decision: {answer}]", result["reply"])
         await context.bot.send_message(customer, result["reply"])
 
 
@@ -836,7 +957,7 @@ def run_interactive_cli() -> None:
             print("Bot: Thank you for visiting our AI Car Showroom!")
             break
         if raw.lower() == "reset":
-            SESSION_HISTORIES.pop(session_id, None)
+            clear_session_history(session_id)
             print("Bot: Started a new conversation.")
             continue
 
@@ -850,7 +971,8 @@ def run_interactive_cli() -> None:
                 {"message": text, "history": history, "is_manager": is_mgr, "done": []},
                 tid
             )
-            if "__interrupt__" in res:
+            interrupted = "__interrupt__" in res
+            if interrupted:
                 e = res["__interrupt__"][0].value["enquiry"]
                 print(
                     f"MANAGER, approve? {e['name']} · {e['car'].title()} ({e['fuel_preference']}) · "
@@ -859,7 +981,9 @@ def run_interactive_cli() -> None:
                 ans = input("yes / no: ")
                 res = run_team(Command(resume=ans), tid)
 
-            reply = res.get("reply", "Thanks!")
+            reply = res.get("reply") or (
+                "Hello from our AI Car Showroom! Ask me about our cars, full specs, insurance plans, or enquiries."
+            )
             append_session_history(session_id, text, reply)
             print("Bot:", reply)
         except Exception as err:

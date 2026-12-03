@@ -168,6 +168,31 @@ HTML_PAGE = """<!DOCTYPE html>
       background: var(--panel-2);
       border: 1px solid var(--border);
     }
+    .msg.bot p { margin: 4px 0; }
+    .msg.bot ul { margin: 6px 0; padding-left: 18px; }
+    .msg.bot li { margin: 2px 0; }
+    .msg.bot table {
+      margin: 8px 0;
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 12.5px;
+      background: rgba(7, 11, 16, 0.45);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .msg.bot th, .msg.bot td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+    }
+    .msg.bot th { background: rgba(20, 184, 166, 0.12); color: var(--text); }
+    .msg.bot code {
+      font-family: var(--mono);
+      background: rgba(255,255,255,0.08);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 12.5px;
+    }
     .msg.sys {
       align-self: center;
       background: var(--warn-soft);
@@ -376,10 +401,82 @@ HTML_PAGE = """<!DOCTYPE html>
       if (e.key === "Enter") sendMessage();
     });
 
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatInline(escaped) {
+      return escaped
+        .replace(/\\*\\*(.+?)\\*\\*/g, "<strong>$1</strong>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>");
+    }
+
+    function formatBotMessage(rawText) {
+      const normalized = escapeHtml(rawText).replace(/&lt;br\\s*\\/?&gt;/gi, "\\n");
+      const lines = normalized.split(/\\r?\\n/);
+      const out = [];
+      let i = 0;
+
+      while (i < lines.length) {
+        const line = lines[i].trim();
+
+        // Markdown table block
+        if (line.startsWith("|") && i + 1 < lines.length && /^\\|?[\\s:\\-|]+\\|$/.test(lines[i + 1].trim())) {
+          const splitRow = (r) => r.trim().replace(/^\\|/, "").replace(/\\|$/, "").split("|").map(c => formatInline(c.trim()));
+          const headers = splitRow(lines[i]);
+          i += 2;
+          let html = "<table><thead><tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr></thead><tbody>";
+          while (i < lines.length && lines[i].trim().startsWith("|")) {
+            const cells = splitRow(lines[i]);
+            html += "<tr>" + cells.map(c => `<td>${c}</td>`).join("") + "</tr>";
+            i++;
+          }
+          html += "</tbody></table>";
+          out.push(html);
+          continue;
+        }
+
+        // Bullet list block
+        if (/^(\\-|\\*|•)\\s+/.test(line)) {
+          let html = "<ul>";
+          while (i < lines.length && /^(\\-|\\*|•)\\s+/.test(lines[i].trim())) {
+            const item = lines[i].trim().replace(/^(\\-|\\*|•)\\s+/, "");
+            html += `<li>${formatInline(item)}</li>`;
+            i++;
+          }
+          html += "</ul>";
+          out.push(html);
+          continue;
+        }
+
+        if (!line) {
+          i++;
+          continue;
+        }
+
+        if (/^#{1,4}\\s+/.test(line)) {
+          out.push(`<p><strong>${formatInline(line.replace(/^#{1,4}\\s+/, ""))}</strong></p>`);
+        } else {
+          out.push(`<p>${formatInline(line)}</p>`);
+        }
+        i++;
+      }
+      return out.join("");
+    }
+
     function addMsg(cls, text) {
       const div = document.createElement("div");
       div.className = "msg " + cls;
-      div.textContent = text;
+      if (cls === "bot") {
+        div.style.whiteSpace = "normal";
+        div.innerHTML = formatBotMessage(text);
+      } else {
+        div.textContent = text;
+      }
       chatLog.appendChild(div);
       chatLog.scrollTop = chatLog.scrollHeight;
     }
@@ -391,6 +488,19 @@ HTML_PAGE = """<!DOCTYPE html>
     }
 
     function renderState(data) {
+      if (chatLog.dataset.restored !== "1" && Array.isArray(data.history)) {
+        chatLog.dataset.restored = "1";
+        if (data.history.length > 0) {
+          addMsg("sys", "Restored previous conversation from memory.");
+          data.history.forEach(m => {
+            if (m.role === "user") {
+              addMsg("user", m.content);
+            } else {
+              addMsg("bot", m.content);
+            }
+          });
+        }
+      }
       if (typeof data.history_count === "number") {
         turnCount.textContent = Math.floor(data.history_count / 2);
       }
@@ -530,12 +640,14 @@ class ShowroomHandler(BaseHTTPRequestHandler):
         return json.loads(raw.decode("utf-8"))
 
     def _state_snapshot(self, session_id: str = "default") -> dict:
+        hist = task9.get_session_history(session_id)
         return {
             "cars": task9.CARS,
             "insurance_plans": task9.INSURANCE_PLANS,
             "enquiries": read_enquiries(),
             "pending": PENDING_APPROVALS,
-            "history_count": len(task9.get_session_history(session_id)),
+            "history": hist,
+            "history_count": len(hist),
             "logs": read_recent_logs(),
         }
 
@@ -589,13 +701,24 @@ class ShowroomHandler(BaseHTTPRequestHandler):
                 return
             except Exception as e:
                 log.exception("web error")
-                self._send_json(500, {"error": str(e), **self._state_snapshot(session_id)})
+                if "429" in str(e) or "rate_limit" in str(e).lower():
+                    self._send_json(200, {
+                        "reply": "Our AI showroom assistant is momentarily busy due to API traffic. Please send your message again in a few seconds.",
+                        "interrupted": False,
+                        **self._state_snapshot(session_id),
+                    })
+                else:
+                    self._send_json(500, {"error": str(e), **self._state_snapshot(session_id)})
                 return
 
-            reply_text = result.get("reply", "Thanks! Waiting for manager review.")
+            interrupted = "__interrupt__" in result
+            reply_text = result.get("reply") or (
+                "Thanks! Waiting for manager review."
+                if interrupted
+                else "Hello from our AI Car Showroom! Ask me about our cars, full specs, insurance plans, or enquiries."
+            )
             task9.append_session_history(session_id, sanitized, reply_text)
 
-            interrupted = "__interrupt__" in result
             if interrupted:
                 PENDING_APPROVALS[tid] = {
                     "session_id": session_id,
@@ -629,7 +752,9 @@ class ShowroomHandler(BaseHTTPRequestHandler):
 
         elif self.path == "/api/reset":
             session_id = str(body.get("session_id", "default")).strip() or "default"
-            task9.SESSION_HISTORIES.pop(session_id, None)
+            task9.clear_session_history(session_id)
+            for k in [tid for tid, info in PENDING_APPROVALS.items() if info.get("session_id") == session_id]:
+                PENDING_APPROVALS.pop(k, None)
             self._send_json(200, {"reset": True, **self._state_snapshot(session_id)})
 
         else:
