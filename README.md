@@ -26,13 +26,13 @@ This repository contains daily tasks, source code, and documentation for hands-o
 │   ├── task5.py       # RAG with ChromaDB, LangGraph Multi-Tenant Memory & Evaluation Suite
 │   └── readme.md      # Day 5 documentation on vector search, checkpointers, and safety fallbacks
 ├── day6/
-│   ├── task6.py       # Multi-Agent Router Workflow with LangGraph, Specialist Agents & Streaming
+│   ├── task6.py       # Car Showroom Multi-Agent Router Workflow with LangGraph & Specialist Agents
 │   └── readme.md      # Day 6 documentation on workflows, planning, state, and conditional edges
 ├── day7/
-│   ├── task7.py       # VS Code Setup, State Hand-off & Owner Approval Graph (interrupt/resume)
+│   ├── task7.py       # Car Showroom VS Code Setup, Hand-off & Manager Approval Graph (interrupt/resume)
 │   └── readme.md      # Day 7 documentation on VS Code projects, hand-offs, checkpoints & HIL
 ├── day8/
-│   ├── task8.py       # Supervised AI Workforce (Marketing, Sales, Operations, Invoice & team.log)
+│   ├── task8.py       # Supervised Car Showroom Workforce (Marketing, Sales, Operations, Slip & team.log)
 │   └── readme.md      # Day 8 documentation on role cards, state contracts, supervisor & recursion limit
 ├── .env.example       # Template for environment configuration
 ├── .gitignore         # Standard Python gitignore
@@ -74,23 +74,22 @@ This repository contains daily tasks, source code, and documentation for hands-o
 - Multi-tenant state isolation using **LangGraph** `InMemorySaver` and `thread_id` session routing.
 - Automated 5-question policy regression test suite verifying factual answers and safe fallback compliance.
 
-### [Day 6 - Task 6: Workflows, Planning & LangGraph](./day6)
-- Transitions from Level 2 single agent to Level 3 multi-agent architecture.
-- Deterministic workflow router built with **LangGraph** (`StateGraph`, `START`, `END`, conditional branching).
-- Centralized `BakeryState` schema (`TypedDict`) traveling across nodes.
-- Separation of concerns: dedicated `faq_agent` and `order_agent` with scoped tools.
-- Observability with step-by-step update streaming (`graph.stream`) and Mermaid visual diagrams.
+### [Day 6 - Task 6: Workflows, Planning & LangGraph (Car Showroom Router)](./day6)
+- Transitions the **AI Car Showroom Assistant** from Level 2 single agent to Level 3 multi-agent workflow.
+- Deterministic LangGraph router (`ShowroomState`, `START -> classify -> {faq, enquiry, other} -> END`).
+- Dedicated `faq_agent` (specs, pricing, timings, 16 `SHOWROOM_FAQS`) and `enquiry_agent` (`CarEnquiry` validation).
+- Observability with step-by-step update streaming (`graph.stream`) and Mermaid graph diagrams.
 
-### [Day 7 - Task 7: VS Code, Hand-offs & Owner Approval](./day7)
+### [Day 7 - Task 7: VS Code, Hand-offs & Manager Approval (Car Showroom Edition)](./day7)
 - Transitions from Colab to a local VS Code architecture using `.env` (`load_dotenv()`) and `.venv` (with Colab fallback).
-- Splits agent responsibilities into **Sales & Support** and **Operations**, passing a Pydantic-validated `Order` baton through shared state.
-- Implements **Human-in-the-Loop** owner approval using LangGraph checkpoints (`InMemorySaver`), `interrupt()`, and `Command(resume=...)`.
-- Supports Day 5 FAQ search and Day 6 routing while ensuring only owner-approved orders are persisted to `data/orders.csv`.
+- Splits responsibilities into **Sales & Support** and **Operations**, passing a Pydantic-validated `CarEnquiry` baton through `ShowroomState`.
+- Implements **Human-in-the-Loop** showroom manager approval using `InMemorySaver`, `interrupt()`, and `Command(resume=...)`.
+- Supports Day 5 FAQ search and Day 6 routing while persisting only manager-approved enquiries to `data/enquiries.csv`.
 
-### [Day 8 - Task 8: An AI Workforce with a Supervisor](./day8)
-- Designs a full 3-role team (**Marketing**, **Sales & Support**, **Operations**) from owner pain points using Role Cards and a strict Shared-State Contract (`TeamState`).
+### [Day 8 - Task 8: An AI Workforce with a Supervisor (Car Showroom Edition)](./day8)
+- Designs a full 3-role showroom team (**Marketing**, **Sales & Support**, **Operations**) using Role Cards and a single-writer `ShowroomTeamState` contract.
 - Implements a hub-and-spoke **Supervisor** using deterministic code rules first and structured LLM judgement second (`Decision(next, reason)`).
-- Protects against runaway loops using top-level `recursion_limit: 15` (`GraphRecursionError`), enforces owner approval before invoicing, and logs all decisions to `team.log`.
+- Protects against runaway loops with `recursion_limit: 15` (`GraphRecursionError`), enforces manager approval before issuing a Showroom Enquiry Slip, and logs all decisions to `team.log`.
 
 ---
 

@@ -1,112 +1,67 @@
-# Day 8 · An AI Workforce with a Supervisor
+# Day 8 · An AI Workforce with a Supervisor (Car Showroom Edition)
 
 ## Overview
-Day 8 completes **Level 3 (Multi-Agent Systems)** by uniting all previous days into a **supervised AI workforce**:
+Day 8 completes **Level 3 (Multi-Agent Systems)** for the **AI Car Showroom Assistant**, unifying Days 1–7 into a **supervised 3-agent workforce**:
 - **3 Specialist Roles**: **Marketing**, **Sales & Support**, and **Operations**.
-- **Hub-and-Spoke Supervisor**: Coordinates who works next using fast code rules first and structured LLM judgement second.
-- **Safety Guarantees**: Enforces human-in-the-loop **owner approval** (`interrupt` / `Command(resume=...)`), prevents infinite loops with `recursion_limit`, and logs every action and decision reason to `team.log`.
+- **Hub-and-Spoke Supervisor**: Coordinates who works next using deterministic code rules first and structured LLM judgement second.
+- **Safety Guarantees**: Enforces **manager approval** (`interrupt` / `Command(resume=...)`), prevents runaway loops with `recursion_limit`, and logs every decision and action to `team.log`.
 
 ---
 
 ## Core Concepts (Simple & Clear)
 
-### 1. Design from the Owner's Problems
-Start by asking where the owner loses time or money, then group problems into clear one-sentence roles:
-- **Marketing**: Drafts social posts and offers (*"No time to post offers"*).
-- **Sales & Support**: Answers repeated FAQs and collects orders (*"Same questions all day; orders lost in chat"*).
-- **Operations**: Records approved orders and writes invoices (*"Typing invoices late at night"*).
-
-> **Analogy**: A **doctor diagnoses before prescribing**. Listing pain points is the diagnosis; the three roles are the prescription.
+### 1. Design from the Showroom Manager's Problems
+- **Marketing**: Drafts promotional posts and festive offers (*"No time to post showroom offers"*).
+- **Sales & Support**: Answers vehicle specs/pricing/FAQ queries and validates enquiries (*"Same policy questions all day; enquiries lost in chat"*).
+- **Operations**: Saves approved enquiries to `data/enquiries.csv` and prepares a **Showroom Enquiry Slip** (*"Preparing quotation slips late at night"*).
 
 ### 2. Role Cards (One-Page Job Descriptions)
-Before writing code, define each agent's **Job, Tools, Reads, Writes, Approval Gate, and Never Rules**:
-
 | | Marketing | Sales & Support | Operations |
 | :--- | :--- | :--- | :--- |
-| **Job** | Draft promo posts for the owner | Answer FAQs & validate orders | Save approved orders & invoice |
-| **Tools** | None (writing only) | `get_price`, `is_open`, `search_faq` | `save_order` |
-| **Reads** | `message` | `message` | `order` |
-| **Writes** | `post`, `reply`, `done` | `order`, `reply`, `done` | `invoice`, `reply`, `done` |
-| **Approval?** | Draft only (owner posts) | No (only prepares draft) | Yes (`owner_approval` first) |
-| **Never** | Invent prices or offers | Save orders directly | Invent orders or skip approval |
+| **Job** | Draft promo posts for the showroom | Answer specs/FAQs & validate `CarEnquiry` | Save approved enquiries & issue slip |
+| **Tools** | None (writing only) | `get_car_details`, `get_car_price`, `is_showroom_open`, `search_showroom_faq` | `save_enquiry` |
+| **Reads** | `message` | `message` | `enquiry` |
+| **Writes** | `post`, `reply`, `done` | `enquiry`, `reply`, `done` | `quotation`, `reply`, `done` |
+| **Approval?** | Draft only (manager posts) | No (only validates draft) | Yes (`manager_approval` first) |
+| **Never** | Invent prices or discounts | Save enquiries directly | Invent enquiries or skip approval |
 
-> **Analogy**: A **cricket team sheet**—everyone knows their position before the match so two players don't chase the same ball.
-
-### 3. Shared-State Contract (`TeamState`)
-Every important key in `TeamState` has **one clear writer** so agents never overwrite each other:
-- `order` ← written ONLY by **Sales**
+### 3. Shared-State Contract (`ShowroomTeamState`)
+One writer per important key prevents agents from overwriting each other:
+- `enquiry` ← written ONLY by **Sales**
 - `post` ← written ONLY by **Marketing**
-- `approved` ← written ONLY by **Owner Approval**
-- `invoice` ← written ONLY by **Operations**
+- `approved` ← written ONLY by **Manager Approval**
+- `quotation` ← written ONLY by **Operations**
 - `next` ← written ONLY by **Supervisor**
 
-> **Analogy**: A **college attendance register**—only the teacher writes attendance; everyone else reads it.
-
-### 4. Supervisor Pattern (Hub & Spokes)
-Agents never call each other directly. Every worker finishes its job and reports back to the **supervisor**:
+### 4. Hub-and-Spoke Supervisor Pattern
 ```text
 START ──▶ supervisor
-            ├── "marketing"  ──▶ marketing ──────────────────▶ supervisor
-            ├── "sales"      ──▶ sales ──────────────────────▶ supervisor
-            ├── "operations" ──▶ owner_approval [interrupt()]
-            │                      ├── "yes" ──▶ operations ─▶ supervisor
-            │                      └── "no"  ──▶ decline ────▶ supervisor
+            ├── "marketing"  ──▶ marketing ────────────────────▶ supervisor
+            ├── "sales"      ──▶ sales ────────────────────────▶ supervisor
+            ├── "operations" ──▶ manager_approval [interrupt()]
+            │                      ├── "yes" ──▶ operations ───▶ supervisor
+            │                      └── "no"  ──▶ decline ──────▶ supervisor
             └── "FINISH" ────▶ END
 ```
-> **Analogy**: A **head chef** or **cricket captain** directing stations/bowlers and deciding when the job is complete.
 
 ### 5. Rules in Code First, Model Judgement Second
 Inside `supervisor(state)`:
 1. **Hard Code Rules (Instant & Free)**:
    - `"approved" in state` → `FINISH`
    - `"marketing" in done` → `FINISH`
-   - `"sales" in done and not state.get("order")` → `FINISH`
-   - `state.get("order") and "operations" not in done` → `operations` (routes through `owner_approval`)
-2. **Model Judgement (Structured `Decision(next, reason)`)**:
-   - Used only when human language ambiguity exists (e.g., deciding whether an incoming text is for `marketing`, `sales`, or `operations`).
-> **Analogy**: A **traffic signal + traffic police officer**—automated lights handle predictable flow; the officer steps in for judgement calls.
+   - `"sales" in done and not state.get("enquiry")` → `FINISH`
+   - `state.get("enquiry") and "operations" not in done and "decline" not in done` → `operations` (routes through `manager_approval`)
+2. **Model Judgement (`Decision(next, reason)`)**:
+   - Used for initial request classification (`marketing`, `sales`, `operations`, or `FINISH`) with a short logged reason.
 
-### 6. Loops & `recursion_limit`
-Because a supervisor graph is a loop, a confused model could bounce between agents forever.
-- Pass `"recursion_limit": 15` as a **top-level key** in `config` (not inside `"configurable"`).
-- Catch `GraphRecursionError` and respond politely.
-- Prevent loops proactively using the `done` list and deterministic code rules.
-> **Analogy**: A **fuse in your house**—cuts power safely before wiring overheats.
-
-### 7. Logging (`team.log`)
-Python's `logging` records every supervisor choice (`reason`), extracted order, owner decision, and invoice to `team.log` and console—**never logging secrets or API keys**.
-> **Analogy**: An **aeroplane's black box**—records every step so you can inspect exactly what happened later.
-
----
-
-## Day 8 Summary in One Table
-
-| Idea | One-Line Summary | Real-World Analogy |
-| :--- | :--- | :--- |
-| **Design from Problems** | Pain points → groups → clear roles | Diagnose before prescribing |
-| **Role Cards** | Job, tools, reads, writes, approval, never | Cricket team sheet |
-| **State Contract** | One writer per important key | College attendance register |
-| **Supervisor** | Hub that picks next worker; everyone reports back | Head chef / cricket captain |
-| **Hybrid Decisions** | Code rules first, LLM judgement second | Traffic signal + police officer |
-| **Recursion Limit** | Top-level step cap catching runaway loops | Electrical fuse |
-| **Logging** | Timestamped decisions and reasons in `team.log` | Aeroplane black box |
-
----
-
-## Program Walkthrough (`task8.py`)
-
-`task8.py` combines the full 4-layer architecture (`tools` → `agents` → `team` → `app`) into a clean, self-contained script compatible with both **VS Code** (`.env`) and **Google Colab** (`userdata`):
-1. **Logging & Setup**: Configures `team.log` and loads `GROQ_API_KEY` / `agent1`.
-2. **Tools Layer**: Persistent ChromaDB RAG (`search_faq` with safe fallback), `get_price`, `is_open`, and `save_order` (`data/orders.csv`).
-3. **Agent Nodes**: `sales` (with `OrderCheck`), `marketing`, `owner_approval` (`interrupt`), `operations` (invoice + save), and `decline`.
-4. **Supervisor & Graph**: `TeamState`, `supervisor`, hub-and-spoke routing, and `InMemorySaver`.
-5. **Sign-Off Tests & CLI**: Automated verification of all 5 scenarios followed by interactive chat.
+### 6. Loops (`recursion_limit`) & Logging (`team.log`)
+- `"recursion_limit": 15` is passed as a top-level config key; `GraphRecursionError` returns a polite fallback reply.
+- Python's `logging` records timestamped supervisor decisions, sales extractions, manager approvals, and operations slips in `team.log` (never logging API keys).
 
 ---
 
 ## How to Run in VS Code
 ```bash
-# Activate virtual environment
 .venv\Scripts\activate      # Windows
 # source .venv/bin/activate # Mac / Linux
 
@@ -117,8 +72,8 @@ python task8.py
 ---
 
 ## Multi-Agent Sign-Off Scenarios Verified
-1. **Policy FAQ (`"Do you deliver?"`)**: `supervisor -> sales -> FINISH` (no approval needed).
-2. **Approved Order (`"I'm Ravi, 2 eggless plum cakes for 24 Dec"` + `"yes"`)**: `supervisor -> sales -> supervisor -> owner_approval -> operations -> supervisor -> FINISH` (saves to `data/orders.csv` & prints Invoice).
-3. **Declined Order (`"I'm Sravani, 2 eggless plum cakes for 24 Dec"` + `"no"`)**: `owner_approval -> decline -> supervisor -> FINISH` (nothing saved).
-4. **Owner Marketing Request (`"Owner: write a Diwali post for our plum cakes"`)**: `supervisor -> marketing -> FINISH` (drafts warm post).
-5. **Unsupported Item (`"3 donuts for Friday"`)**: `sales` asks politely for valid menu items without bothering the owner.
+1. **Policy & Price FAQ**: `supervisor -> sales -> FINISH` (returns exchange policy + Hyundai Creta price range).
+2. **Complete Enquiry (`yes`)**: `supervisor -> sales -> supervisor -> operations -> manager_approval(yes) -> operations -> supervisor -> FINISH` (saves to `data/enquiries.csv` & issues Quotation Slip).
+3. **Complete Enquiry (`no`)**: `manager_approval(no) -> decline -> supervisor -> FINISH` (nothing saved).
+4. **Manager Marketing Post**: `supervisor -> marketing -> supervisor -> FINISH` (drafts Tata Nexon EV Diwali post).
+5. **Unsupported Car (`"BMW X5"`)**: `sales` lists available showroom models (`Tata Nexon`, `Hyundai Creta`, `Maruti Suzuki Swift`, `Mahindra Thar`) without interrupting the manager.

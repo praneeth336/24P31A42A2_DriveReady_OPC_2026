@@ -1,300 +1,411 @@
-!pip install -qU langchain langchain-groq langgraph langchain-core
-
 # ==============================================================================
-# DAY 6: WORKFLOWS, PLANNING AND LANGGRAPH
-# 
-# Key Architectural Concepts:
-# 1. State Definition: TypedDict (BakeryState) acting as the shared "job card".
-# 2. Structured Intent Classification: Pydantic model with Literal choices.
-# 3. Dedicated Agent Specialists:
-#    - FAQ Agent: Handles policies, prices, and timings with focused tools.
-#    - Order Agent: Handles customer ordering with pricing and logging tools.
-# 4. LangGraph Workflow:
-#    - START -> classify node -> conditional edges (route function) -> {order, faq, other} -> END.
-# 5. Dual Classifier Demo:
-#    - Structured output classifier (llm.with_structured_output).
-#    - Pure prompt text-based classifier for fallback analysis.
-# 6. Stream Execution & Mermaid Graph Visualization.
+# DAY 6: WORKFLOWS, PLANNING AND LANGGRAPH (CAR SHOWROOM ROUTER)
+#
+# Install required packages in VS Code (.venv) or Colab before running:
+#   pip install -U langchain langchain-groq langgraph langchain-core chromadb python-dotenv pydantic
+#
+# Supports Days 1–5 (Car Showroom catalogue CARS, CarEnquiry validation, and
+# 16 SHOWROOM_FAQS policies) using Day 6 LangGraph Router & Specialist Agents:
+# 1. Shared State Definition: ShowroomState (TypedDict)
+# 2. Structured Intent Classification: Intent ("enquiry", "faq", "other")
+# 3. Dedicated Specialist Agents:
+#    - faq_agent: answers vehicle specs, prices, hours, and showroom policies
+#    - enquiry_agent: collects & validates customer car enquiries
+# 4. LangGraph Workflow: START -> classify -> route -> {enquiry, faq, other} -> END
+# 5. Stream Execution & Alternative Text Classifier comparison
 # ==============================================================================
 
+import json
 import os
 from typing import Literal
 from typing_extensions import TypedDict
 from pydantic import BaseModel, Field
-from google.colab import userdata
+from dotenv import load_dotenv
 
 from langchain_groq import ChatGroq
 from langchain_core.tools import tool
 from langgraph.graph import StateGraph, START, END
 from langchain.agents import create_agent
-from IPython.display import Image, display
+
+try:
+    import chromadb
+    HAS_CHROMADB = True
+except ImportError:
+    HAS_CHROMADB = False
+
 
 # ==============================================================================
-# 1. SETUP & MODEL INITIALIZATION
+# 1. SETUP & MODEL INITIALIZATION (VS CODE .env + GOOGLE COLAB SECRETS)
 # ==============================================================================
 
-# Fetch Groq API Key from Google Colab Secrets
-os.environ["GROQ_API_KEY"] = userdata.get("agent1") or userdata.get("agent") or userdata.get("GROQ_API_KEY") or ""
+def load_api_key() -> str:
+    """Load Groq API key from .env (VS Code) or Colab Secrets."""
+    load_dotenv()
+    key = (
+        os.environ.get("GROQ_API_KEY")
+        or os.environ.get("agent1")
+        or os.environ.get("agent")
+    )
+    if not key:
+        try:
+            from google.colab import userdata
+            key = (
+                userdata.get("agent1")
+                or userdata.get("GROQ_API_KEY")
+                or userdata.get("agent")
+            )
+        except Exception:
+            key = None
+    if not key:
+        raise ValueError("Groq API key not found in .env or Colab Secrets (agent1 / GROQ_API_KEY).")
+    os.environ["GROQ_API_KEY"] = key
+    return key
 
-if not os.environ["GROQ_API_KEY"]:
-    raise ValueError("Groq API key not found in Colab Secrets (agent1 / GROQ_API_KEY).")
 
-# Initialize ChatGroq LLM
+load_api_key()
+
 llm = ChatGroq(
     model="openai/gpt-oss-20b",
-    temperature=0.3
+    temperature=0.2,
+    max_retries=3
 )
 
+
 # ==============================================================================
-# 2. STATE DEFINITION & STRUCTURED CLASSIFIER
+# 2. CAR SHOWROOM DATA & RAG KNOWLEDGE BASE (FROM DAYS 2–5)
 # ==============================================================================
 
-# Shared state schema (job card) that travels between graph nodes
-class BakeryState(TypedDict):
-    message: str   # The incoming customer query
-    intent: str    # Populated by the classifier node ("order", "faq", or "other")
-    reply: str     # Populated by the downstream handler node
+CARS = {
+    "tata nexon": {
+        "price": "₹8–15 lakh",
+        "fuel": ["Petrol", "Diesel", "Electric"],
+        "type": "SUV"
+    },
+    "hyundai creta": {
+        "price": "₹11–20 lakh",
+        "fuel": ["Petrol", "Diesel"],
+        "type": "SUV"
+    },
+    "maruti suzuki swift": {
+        "price": "₹6–9 lakh",
+        "fuel": ["Petrol"],
+        "type": "Hatchback"
+    },
+    "mahindra thar": {
+        "price": "₹11–18 lakh",
+        "fuel": ["Petrol", "Diesel"],
+        "type": "SUV"
+    }
+}
 
-# Pydantic schema enforcing structured intent extraction
+SHOWROOM_FAQS = {
+    "test_drive": "Customers can request a test drive by contacting the showroom and providing their preferred date and time.",
+    "booking": "Customers can reserve a vehicle by contacting the showroom sales team.",
+    "booking_amount": "The booking amount depends on the selected vehicle and current showroom policy. Confirm the exact amount with the sales team.",
+    "finance": "Vehicle finance options are available subject to lender approval and customer eligibility.",
+    "emi": "EMI depends on the vehicle price, down payment, interest rate and loan tenure.",
+    "exchange": "Customers can enquire about exchanging their existing vehicle. The exchange value depends on vehicle inspection.",
+    "insurance": "Vehicle insurance options can be discussed with the showroom sales team.",
+    "registration": "Vehicle registration charges depend on the applicable location and vehicle category.",
+    "warranty": "Warranty coverage depends on the vehicle manufacturer and model. Refer to the official warranty terms.",
+    "service": "Vehicle servicing should follow the manufacturer's recommended service schedule.",
+    "delivery": "Vehicle delivery dates depend on vehicle availability and completion of the required documentation.",
+    "discounts": "Available discounts and offers must be confirmed with the showroom sales team.",
+    "availability": "Vehicle availability can change. Customers should confirm current stock with the showroom.",
+    "colours": "Available colours depend on the model, variant and current stock.",
+    "documents": "Customers may need identity proof, address proof and other documents required by the lender or registration authority.",
+    "cancellation": "Booking cancellation and refund conditions depend on the showroom's booking terms. Confirm them before booking."
+}
+
+faq_collection = None
+if HAS_CHROMADB:
+    try:
+        chroma_client = chromadb.Client()
+        faq_collection = chroma_client.get_or_create_collection(name="car_showroom_faq")
+        faq_collection.upsert(ids=list(SHOWROOM_FAQS.keys()), documents=list(SHOWROOM_FAQS.values()))
+    except Exception:
+        faq_collection = None
+
+
+class CarEnquiry(BaseModel):
+    """Pydantic enquiry validation schema (from Day 4)."""
+    name: str = Field(description="Customer's name")
+    car: Literal["tata nexon", "hyundai creta", "maruti suzuki swift", "mahindra thar"] = Field(
+        description="Selected car from the showroom catalogue"
+    )
+    budget: str = Field(description="Customer's preferred budget")
+    fuel_preference: Literal["Petrol", "Diesel", "Electric", "Not sure"] = Field(
+        description="Customer's preferred fuel type"
+    )
+    purchase_timeline: str = Field(description="When the customer plans to purchase the car")
+
+
+# ==============================================================================
+# 3. STATE DEFINITION & STRUCTURED INTENT CLASSIFIER
+# ==============================================================================
+
+class ShowroomState(TypedDict):
+    message: str   # Incoming customer message
+    intent: str    # Set by classify node ("enquiry", "faq", or "other")
+    reply: str     # Set by downstream specialist node
+
+
 class Intent(BaseModel):
-    intent: Literal["order", "faq", "other"] = Field(
+    category: Literal["enquiry", "faq", "other"] = Field(
         description=(
-            "order: customer wants to place a cake order; "
-            "faq: customer asks about prices, timings or policies; "
+            "faq: customer asks about car specs, prices, showroom timings, test drive policy, or general policies; "
+            "enquiry: customer explicitly gives details or asks to log/submit a purchase enquiry for a car; "
             "other: greetings or unrelated messages"
         )
     )
 
-# Structured classifier using tool-calling schema
+
 classifier = llm.with_structured_output(Intent)
+print("Showroom state and structured classifier initialized!")
 
-print("State schema and structured classifier initialized!")
 
 # ==============================================================================
-# 3. SPECIALIST AGENT TOOLS & AGENT DEFINITIONS
+# 4. SPECIALIST TOOLS & AGENTS
 # ==============================================================================
 
 @tool
-def search_faq(query: str) -> str:
-    """Search for bakery FAQ policies."""
-    return "Delivery is within 5 km for Rs 50, free above Rs 1,000. Orders need 24h notice."
+def get_car_details(car_name: str) -> str:
+    """Get specifications, price range, fuel types, and body type of a showroom car."""
+    car = CARS.get(car_name.lower().strip())
+    if car is None:
+        return f"{car_name} is not in our catalogue. Available cars: {', '.join(CARS.keys())}"
+    return json.dumps(car, ensure_ascii=False)
+
 
 @tool
-def get_price(cake_name: str) -> str:
-    """Get the price for a specific cake item."""
-    prices = {
-        "plum cake": "Rs 500",
-        "chocolate cake": "Rs 650",
-        "cupcake": "Rs 80 each"
-    }
-    return prices.get(cake_name.lower().strip(), "Price: Contact Sweet Crumbs.")
+def get_car_price(car_name: str) -> str:
+    """Get the listed showroom price range of a car."""
+    car = CARS.get(car_name.lower().strip())
+    if car is None:
+        return f"{car_name} is not available in our showroom catalogue."
+    return f"Listed price range: {car['price']}"
+
 
 @tool
-def is_open() -> str:
-    """Check the bakery's opening hours."""
-    return "Sweet Crumbs is open Monday to Saturday 9 AM to 8 PM, Sunday 10 AM to 6 PM."
+def is_showroom_open() -> str:
+    """Check car showroom opening hours."""
+    return "Showroom hours: Monday to Saturday 9:30 am to 8:00 pm, Sunday 10:00 am to 6:00 pm."
+
 
 @tool
-def log_order(name: str, item: str, quantity: int, pickup_date: str) -> str:
-    """Save a confirmed cake order details."""
-    return f"Order saved successfully for {name}: {quantity} x {item} on {pickup_date}!"
+def search_showroom_faq(question: str) -> str:
+    """Search showroom policies: test drive, booking, finance, EMI, exchange,
+    insurance, registration, warranty, service, delivery, discounts, colours, documents.
+    """
+    if faq_collection is not None:
+        results = faq_collection.query(query_texts=[question], n_results=3)
+        docs = results.get("documents", [[]])[0]
+        if docs:
+            return "\n".join(docs)
 
-# Prompt for the FAQ Specialist Agent (Answers questions, cannot save orders)
+    q_words = set(question.lower().split())
+    scored = []
+    for k, text in SHOWROOM_FAQS.items():
+        score = sum(1 for w in q_words if w in text.lower() or w in k.lower())
+        if score > 0:
+            scored.append((score, text))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return "\n".join(text for _, text in scored[:3]) if scored else "No matching showroom policy found."
+
+
+@tool
+def log_enquiry(
+    name: str,
+    car: str,
+    budget: str,
+    fuel_preference: str,
+    purchase_timeline: str
+) -> str:
+    """Validate and record a confirmed customer car enquiry."""
+    try:
+        enquiry = CarEnquiry(
+            name=name,
+            car=car.lower().strip(),
+            budget=budget,
+            fuel_preference=fuel_preference,
+            purchase_timeline=purchase_timeline
+        )
+    except Exception as e:
+        return f"Could not log enquiry: {e}"
+
+    available_fuels = CARS[enquiry.car]["fuel"]
+    if enquiry.fuel_preference != "Not sure" and enquiry.fuel_preference not in available_fuels:
+        return (
+            f"{enquiry.fuel_preference} is not available for {enquiry.car}. "
+            f"Available fuels: {', '.join(available_fuels)}."
+        )
+
+    return (
+        f"Enquiry validated and logged for {enquiry.name}: "
+        f"{enquiry.car.title()} ({enquiry.fuel_preference}), budget {enquiry.budget}, timeline {enquiry.purchase_timeline}."
+    )
+
+
 FAQ_PROMPT = """
-You are the FAQ assistant for Sweet Crumbs Home Bakery.
-
-Use search_faq for bakery policies.
-Use get_price for cake prices.
-Use is_open for opening hours.
-
-Never invent information.
-If information is unavailable, say:
-I'll check with the owner.
-Keep answers concise.
+You are the FAQ & Specs Assistant for our AI Car Showroom.
+MANDATORY: Always call get_car_details for specs/fuel/type, get_car_price for prices,
+is_showroom_open for timings, and search_showroom_faq for showroom policies.
+Never invent or guess prices, specs, mileage, or policies from memory.
+If unavailable, say: "I don't have that information. Please check with the showroom team."
+Keep answers concise (under 60 words), in English or Telugu matching the customer.
 """
 
-# Prompt for the Order Specialist Agent (Takes orders, calculates totals)
-ORDER_PROMPT = """
-You are the order assistant for Sweet Crumbs Home Bakery.
-
-Use get_price to calculate prices.
-
-Before saving an order, collect:
+ENQUIRY_PROMPT = """
+You are the Enquiry Assistant for our AI Car Showroom.
+Use get_car_details and get_car_price to verify car options and prices.
+Before calling log_enquiry, ensure you have:
 1. Customer name
-2. Cake item
-3. Quantity
-4. Pickup date
-
-Do not save incomplete orders.
-Use log_order only after collecting all required details.
-Confirm the order after successful saving.
+2. Car model (Tata Nexon, Hyundai Creta, Maruti Suzuki Swift, or Mahindra Thar)
+3. Budget
+4. Fuel preference (Petrol, Diesel, Electric, or Not sure)
+5. Purchase timeline
+Ask politely for anything missing; never save incomplete enquiries.
+Never claim a test drive or booking is finalized—only that the enquiry is saved.
 """
 
-# Create dedicated specialist agents with scoped tool permissions
 faq_agent = create_agent(
     model=llm,
-    tools=[search_faq, get_price, is_open],
+    tools=[search_showroom_faq, get_car_details, get_car_price, is_showroom_open],
     system_prompt=FAQ_PROMPT
 )
 
-order_agent = create_agent(
+enquiry_agent = create_agent(
     model=llm,
-    tools=[get_price, log_order],
-    system_prompt=ORDER_PROMPT
+    tools=[get_car_details, get_car_price, log_enquiry],
+    system_prompt=ENQUIRY_PROMPT
 )
 
-print("Specialist agents (FAQ Agent and Order Agent) created successfully!")
+print("Specialist showroom agents (faq_agent & enquiry_agent) created!")
+
 
 # ==============================================================================
-# 4. LANGGRAPH NODES & ROUTING LOGIC
+# 5. LANGGRAPH NODES, ROUTING & COMPILATION
 # ==============================================================================
 
-# Node 1: Classifier Node (updates only 'intent')
-def classify(state: BakeryState) -> dict:
-    result = classifier.invoke(state["message"])
-    return {"intent": result.intent}
+def classify(state: ShowroomState) -> dict:
+    """Classifier node: updates only 'intent' in state."""
+    try:
+        result = classifier.invoke([
+            (
+                "system",
+                "Classify the customer message into faq, enquiry, or other. "
+                "Questions about policies, test drives, hours, or car prices are ALWAYS 'faq'. "
+                "Only choose 'enquiry' when the customer wants to submit/log a purchase enquiry."
+            ),
+            ("human", state["message"])
+        ])
+        return {"intent": result.category}
+    except Exception:
+        return {"intent": classify_message(state["message"])}
 
-# Execution Helper for Agent Invocation
+
 def ask_agent(agent, message: str) -> str:
-    result = agent.invoke({
-        "messages": [
-            {"role": "user", "content": message}
-        ]
-    })
+    result = agent.invoke({"messages": [{"role": "user", "content": message}]})
     return result["messages"][-1].content
 
-# Node 2: FAQ Agent Node
-def answer_faq(state: BakeryState) -> dict:
-    response = ask_agent(faq_agent, state["message"])
-    return {"reply": response}
 
-# Node 3: Order Agent Node
-def take_order(state: BakeryState) -> dict:
-    response = ask_agent(order_agent, state["message"])
-    return {"reply": response}
+def answer_faq(state: ShowroomState) -> dict:
+    """FAQ specialist node."""
+    return {"reply": ask_agent(faq_agent, state["message"])}
 
-# Node 4: Other Node (Fallback for greetings & general queries)
-def other(state: BakeryState) -> dict:
+
+def handle_enquiry(state: ShowroomState) -> dict:
+    """Enquiry specialist node."""
+    return {"reply": ask_agent(enquiry_agent, state["message"])}
+
+
+def other(state: ShowroomState) -> dict:
+    """Polite greeting / redirect node."""
     return {
         "reply": (
-            "Hello from Sweet Crumbs! "
-            "I can help with cakes, prices, orders "
-            "and bakery policies."
+            "Welcome to our AI Car Showroom! I can help you explore Tata Nexon, "
+            "Hyundai Creta, Maruti Suzuki Swift, and Mahindra Thar, check prices, "
+            "answer policies, or log a purchase enquiry."
         )
     }
 
-# Conditional Routing Function: reads intent from state
-def route(state: BakeryState) -> str:
+
+def route(state: ShowroomState) -> str:
     return state["intent"]
 
-# ==============================================================================
-# 5. WORKFLOW GRAPH ASSEMBLY & COMPILATION
-# ==============================================================================
 
-builder = StateGraph(BakeryState)
-
-# Add nodes to graph
+builder = StateGraph(ShowroomState)
 builder.add_node("classify", classify)
 builder.add_node("faq", answer_faq)
-builder.add_node("order", take_order)
+builder.add_node("enquiry", handle_enquiry)
 builder.add_node("other", other)
 
-# Entrypoint edge
 builder.add_edge(START, "classify")
-
-# Conditional edges splitting the workflow
 builder.add_conditional_edges(
     "classify",
     route,
-    {
-        "order": "order",
-        "faq": "faq",
-        "other": "other"
-    }
+    {"enquiry": "enquiry", "faq": "faq", "other": "other"}
 )
-
-# Connect specialist paths to END
 builder.add_edge("faq", END)
-builder.add_edge("order", END)
+builder.add_edge("enquiry", END)
 builder.add_edge("other", END)
 
-# Compile graph
 graph = builder.compile()
+print("LangGraph Car Showroom router compiled!")
 
-print("LangGraph workflow compiled successfully!")
-
-# Visualize graph (Mermaid)
 try:
+    from IPython.display import Image, display
     display(Image(graph.get_graph().draw_mermaid_png()))
 except Exception:
-    print("\nMermaid ASCII Graph:")
+    print("\nMermaid Graph Definition:")
     print(graph.get_graph().draw_mermaid())
 
+
 # ==============================================================================
-# 6. STREAMING EXECUTION DEMO
+# 6. STREAMING VERIFICATION DEMO & ALTERNATIVE TEXT CLASSIFIER
 # ==============================================================================
 
 test_messages = [
-    "What are your bakery opening hours?",
-    "I want to order 2 eggless plum cakes.",
+    "What are your showroom opening hours and test drive policy?",
+    "Hi, I'm Ravi. Log an enquiry for Tata Nexon, budget 12 lakhs, Petrol, buying next month.",
     "Hello, good morning!"
 ]
 
 stream_log = []
 
 for msg in test_messages:
-    print("\n" + "=" * 50)
+    print("\n" + "=" * 55)
     print("CUSTOMER:", msg)
-    print("=" * 50)
-
-    for step in graph.stream(
-        {"message": msg},
-        stream_mode="updates"
-    ):
+    print("=" * 55)
+    for step in graph.stream({"message": msg}, stream_mode="updates"):
         print("GRAPH UPDATE:", step)
-        stream_log.append({
-            "customer_message": msg,
-            "graph_update": step
-        })
+        stream_log.append({"customer_message": msg, "graph_update": step})
 
-print("\nAll workflow tests completed!")
-print(f"Total graph step updates: {len(stream_log)}")
+print(f"\nAll Day 6 showroom router tests completed! Total step updates: {len(stream_log)}")
 
-# ==============================================================================
-# 7. ALTERNATIVE TEXT-BASED PROMPT CLASSIFIER
-# ==============================================================================
 
 def classify_message(message: str) -> str:
-    """Prompt-based text classifier as an alternative to structured output."""
+    """Alternative prompt-based text classifier for comparison."""
     response = llm.invoke([
         {
             "role": "system",
-            "content": """
-            Classify the customer message into exactly ONE category.
-
-            order = customer wants to place or modify an order.
-            faq = customer asks about prices, timings or bakery policies.
-            other = greetings or unrelated messages.
-
-            Return ONLY one word:
-            order, faq, or other.
-            """
+            "content": (
+                "Classify the car showroom customer message into exactly ONE word: "
+                "enquiry (wants to submit an enquiry or buy a car), "
+                "faq (asks about car specs, prices, timings or policies), "
+                "or other (greetings or unrelated). Return ONLY one word."
+            )
         },
-        {
-            "role": "user",
-            "content": message
-        }
+        {"role": "user", "content": message}
     ])
-
     intent = response.content.strip().lower()
-
-    if "order" in intent:
-        return "order"
-    elif "faq" in intent:
+    if "enquiry" in intent:
+        return "enquiry"
+    if "faq" in intent:
         return "faq"
-    else:
-        return "other"
+    return "other"
 
-print("\nText-based classifier demo:")
+
+print("\nText-based classifier check:")
 for msg in test_messages:
-    print(f"'{msg}' -> Intent: {classify_message(msg)}")
+    print(f"'{msg}' -> {classify_message(msg)}")
