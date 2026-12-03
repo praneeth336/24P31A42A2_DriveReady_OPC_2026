@@ -37,6 +37,7 @@ This repository contains daily tasks, source code, and documentation for hands-o
 ├── day9/
 │   ├── task9.py       # Capstone Real-World Adapters (Telegram Bot, Inline Approval, Sheets & Gmail)
 │   └── readme.md      # Day 9 documentation on Telegram, async to_thread, Service Accounts & Gmail SMTP
+├── app.py             # Localhost Web UI & HTTP server for the Car Showroom Supervisor Workforce
 ├── .env.example       # Template for environment configuration
 ├── .gitignore         # Standard Python gitignore
 └── README.md          # Repository overview
@@ -162,4 +163,8 @@ export agent1="your_groq_api_key_here"
 - **Day 9**:
   ```bash
   cd day9 && python task9.py --test   # or python task9.py with TELEGRAM_BOT_TOKEN in .env
+  ```
+- **Localhost Web App**:
+  ```bash
+  python app.py                      # opens UI at http://127.0.0.1:8000
   ```
